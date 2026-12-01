@@ -12,7 +12,13 @@ import com.mycompany.servicewatch.model.Severity;
 
 import java.util.ArrayList;
 import java.util.List;
-
+import com.mycompany.servicewatch.model.LogRecord;
+import com.mycompany.servicewatch.model.Severity;
+import java.sql.Timestamp;
+import java.util.List;
+import java.util.EnumMap;
+import java.util.Map;
+import javafx.concurrent.Task;
 public class LogRepository {
 
     public long insert(LogRecord log) throws SQLException {
@@ -100,4 +106,162 @@ public class LogRepository {
 
     return logs;
 }
+    
+    
+    
+    public List<LogRecord> findFiltered(
+        Long applicationId,
+        Severity severity,
+        Timestamp from,
+        Timestamp toExclusive,
+        String messageText
+) throws SQLException {
+
+        //string builder let java add sql text later
+        //where 1=1 so optional filter can be added with and
+        
+        
+    StringBuilder sql = new StringBuilder("""
+            SELECT id,
+                   application_id,
+                   event_timestamp,
+                   receipt_timestamp,
+                   severity,
+                   message
+            FROM logs
+            WHERE 1 = 1
+            """);
+    
+    //list holds the  values of ? and its object because the ? are differen types (enum,string,timestamps)
+
+    List<Object> parameters = new ArrayList<>();
+
+    if (applicationId != null) {
+        sql.append(" AND application_id = ?");
+        parameters.add(applicationId);
+    }
+
+    if (severity != null) {
+        sql.append(" AND severity = ?");
+        //name() covert the enum to text
+        parameters.add(severity.name());
+    }
+    //only include logs at or after that time
+    if (from != null) {
+        sql.append(" AND event_timestamp >= ?");
+        parameters.add(from);
+    }
+    //only include logs earlier than that time. “Exclusive” means the exact ending
+    //time is not included. For a date filter through November 30, the end can be December 1 
+    //at midnight
+    if (toExclusive != null) {
+        sql.append(" AND event_timestamp < ?");
+        parameters.add(toExclusive);
+    }
+
+    if (messageText != null && !messageText.trim().isEmpty()) {
+        //like searches for text patterns 
+        //lower so it ignores the upper and lower
+        sql.append(" AND LOWER(message) LIKE LOWER(?)");
+        //can have any thing before and after
+        parameters.add("%" + messageText.trim() + "%");
+    }
+   //from newest to oldest
+    sql.append(" ORDER BY event_timestamp DESC");
+
+    //after the query save the matching rows inside a list 
+    List<LogRecord> logs = new ArrayList<>();
+
+    try (
+        Connection connection = DataBaseConnection.getConnection();
+        PreparedStatement statement =
+                connection.prepareStatement(sql.toString())
+    ) {
+        //sql place holders atrat at 1 but the java list start at 0 so use i+1
+        for (int i = 0; i < parameters.size(); i++) {
+            statement.setObject(i + 1, parameters.get(i));
+        }
+
+        try (ResultSet result = statement.executeQuery()) {
+            while (result.next()) {
+                //for each row create a log record 
+                LogRecord log = new LogRecord(
+                        result.getLong("id"),
+                        result.getLong("application_id"),
+                        result.getTimestamp("event_timestamp"),
+                        result.getTimestamp("receipt_timestamp"),
+                        //from etxt to enum value
+                        Severity.valueOf(result.getString("severity")),
+                        result.getString("message")
+                );
+
+                logs.add(log);
+            }
+        }
+    }
+
+    return logs;
+}
+
+    public Map<Severity, Long> countBySeverity(
+            Long applicationId,
+            Severity severity,
+            Timestamp from,
+            Timestamp toExclusive,
+            String messageText
+    ) throws SQLException {
+        StringBuilder sql = new StringBuilder("""
+                SELECT severity, COUNT(*) AS log_count
+                FROM logs
+                WHERE 1 = 1
+                """);
+        List<Object> parameters = new ArrayList<>();
+
+        if (applicationId != null) {
+            sql.append(" AND application_id = ?");
+            parameters.add(applicationId);
+        }
+        if (severity != null) {
+            sql.append(" AND severity = ?");
+            parameters.add(severity.name());
+        }
+        if (from != null) {
+            sql.append(" AND event_timestamp >= ?");
+            parameters.add(from);
+        }
+        if (toExclusive != null) {
+            sql.append(" AND event_timestamp < ?");
+            parameters.add(toExclusive);
+        }
+        if (messageText != null && !messageText.trim().isEmpty()) {
+            sql.append(" AND LOWER(message) LIKE LOWER(?)");
+            parameters.add("%" + messageText.trim() + "%");
+        }
+        sql.append(" GROUP BY severity");
+
+        Map<Severity, Long> counts = new EnumMap<>(Severity.class);
+        for (Severity value : Severity.values()) {
+            counts.put(value, 0L);
+        }
+
+        try (
+            Connection connection = DataBaseConnection.getConnection();
+            PreparedStatement statement = connection.prepareStatement(sql.toString())
+        ) {
+            for (int i = 0; i < parameters.size(); i++) {
+                statement.setObject(i + 1, parameters.get(i));
+            }
+
+            try (ResultSet result = statement.executeQuery()) {
+                while (result.next()) {
+                    Severity resultSeverity = Severity.valueOf(
+                            result.getString("severity")
+                    );
+                    counts.put(resultSeverity, result.getLong("log_count"));
+                }
+            }
+        }
+
+        return counts;
+    }
 }

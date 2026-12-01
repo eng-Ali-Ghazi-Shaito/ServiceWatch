@@ -9,6 +9,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.ResultSet;
+import java.util.ArrayList;
+import java.util.List;
 
 public class HealthCheckRepository {
 
@@ -123,6 +125,40 @@ public class HealthCheckRepository {
 
     return null;
 }
+
+    public List<HealthCheck> findAll() throws SQLException {
+        String sql = """
+                SELECT id,
+                       application_id,
+                       checked_at,
+                       outcome,
+                       elapsed_ms,
+                       failure_reason
+                FROM health_checks
+                ORDER BY checked_at DESC, id DESC
+                """;
+
+        List<HealthCheck> healthChecks = new ArrayList<>();
+
+        try (
+            Connection connection = DataBaseConnection.getConnection();
+            PreparedStatement statement = connection.prepareStatement(sql);
+            ResultSet result = statement.executeQuery()
+        ) {
+            while (result.next()) {
+                healthChecks.add(new HealthCheck(
+                        result.getLong("id"),
+                        result.getLong("application_id"),
+                        result.getTimestamp("checked_at"),
+                        HealthOutcome.valueOf(result.getString("outcome")),
+                        result.getLong("elapsed_ms"),
+                        result.getString("failure_reason")
+                ));
+            }
+        }
+
+        return healthChecks;
+    }
     
     
     public void update(MoniterApplication application)

@@ -164,5 +164,30 @@ public class ApplicationRepository {
 
     return null;
 }
+    
+    //service_id unchanged, so the app keeps the same identity that Sales or Stock will use when sending logs.
+    public void update(MoniterApplication application) throws SQLException {
+    String sql = """
+            UPDATE applications
+            SET name = ?,
+                host = ?,
+                health_port = ?,
+                monitoring_enabled = ?
+            WHERE id = ?
+            """;
+
+    try (
+        Connection connection = DataBaseConnection.getConnection();
+        PreparedStatement statement = connection.prepareStatement(sql)
+    ) {
+        statement.setString(1, application.getName());
+        statement.setString(2, application.getHost());
+        statement.setInt(3, application.getHealthPort());
+        statement.setBoolean(4, application.isMonitoringEnabled());
+        statement.setLong(5, application.getId());
+
+        statement.executeUpdate();
+    }
+}
 }
 
